@@ -1,0 +1,838 @@
+import React, { useState, useEffect } from 'react';
+import {
+  X,
+  User,
+  Mail,
+  Phone,
+  MapPin,
+  Car,
+  Plus,
+  Save,
+  Briefcase,
+  CheckCircle,
+  ImageIcon,
+  Trash2,
+  Sun,
+  Moon,
+} from 'lucide-react';
+
+interface AddCustomerModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+interface Vehicle {
+  make: string;
+  model: string;
+  year: string | null;
+  licensePlate: string | null;
+  vin: string | null;
+  color: string | null;
+  mileage: string | null;
+  image: File | null;
+  imagePreview: string | null;
+}
+
+interface CarModel {
+  model: string;
+  serviceInterval: number;
+}
+
+const AddCustomerModal: React.FC<AddCustomerModalProps> = ({ isOpen, onClose }) => {
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    const saved = localStorage.getItem('darkMode');
+    return saved ? JSON.parse(saved) : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  const [customerData, setCustomerData] = useState({
+    customerType: 'individual',
+    name: '',
+    email: '',
+    phone: '',
+    address: '',
+    emergencyContact: '',
+    notes: '',
+    companyName: '',
+    registrationDate: new Date().toISOString().split('T')[0],
+    totalServices: 0,
+  });
+
+  const [vehicles, setVehicles] = useState<Vehicle[]>([
+    {
+      make: '',
+      model: '',
+      year: null,
+      licensePlate: null,
+      vin: null,
+      color: null,
+      mileage: null,
+      image: null,
+      imagePreview: null,
+    },
+  ]);
+
+  const [customerImage, setCustomerImage] = useState<File | null>(null);
+  const [customerImagePreview, setCustomerImagePreview] = useState<string | null>(null);
+
+  const [carModelsByMake, setCarModelsByMake] = useState<Record<string, CarModel[]>>({});
+  const [carMakes, setCarMakes] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(true);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [createdCustomerId, setCreatedCustomerId] = useState('');
+
+  // Sync dark mode with DOM
+  useEffect(() => {
+    localStorage.setItem('darkMode', JSON.stringify(isDarkMode));
+    if (isDarkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [isDarkMode]);
+
+  const toggleDarkMode = () => {
+    setIsDarkMode((prev) => !prev);
+  };
+
+  // Fetch car models
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchCarModels = async () => {
+      try {
+        const response = await fetch('https://ipamanager.bymsystem.com/api/customers/car-models');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const data: Record<string, { model: string; serviceInterval: number }[]> = await response.json();
+
+        if (isMounted) {
+          setCarModelsByMake(data);
+          setCarMakes(Object.keys(data).sort());
+          setError('');
+        }
+      } catch (err) {
+        if (isMounted) {
+          console.error('Error loading car models:', err);
+          setError('Could not load car models. Please try again.');
+        }
+      } finally {
+        if (isMounted) {
+          setLoadingModels(false);
+        }
+      }
+    };
+
+    if (isOpen) {
+      fetchCarModels();
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
+
+  const getModelsForMake = (make: string): CarModel[] => {
+    return carModelsByMake[make] || [];
+  };
+
+  const handleCustomerChange = (field: string, value: string) => {
+    setCustomerData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleVehicleChange = (index: number, field: keyof Vehicle, value: string) => {
+    setVehicles((prev) =>
+      prev.map((vehicle, i) =>
+        i === index
+          ? { ...vehicle, [field]: value.trim() === '' ? null : value }
+          : vehicle
+      )
+    );
+  };
+
+  const handleCustomerImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      if (file.size > 5 * 1024 * 1024) {
+        setError('Image size must be less than 5MB');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setCustomerImage(file);
+        setCustomerImagePreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const removeCustomerImage = () => {
+    setCustomerImage(null);
+    setCustomerImagePreview(null);
+  };
+
+  const handleImageUpload = (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      if (file.size > 5 * 1024 * 1024) {
+        setError('Image size must be less than 5MB');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setVehicles((prev) =>
+          prev.map((vehicle, i) =>
+            i === index
+              ? {
+                  ...vehicle,
+                  image: file,
+                  imagePreview: reader.result as string,
+                }
+              : vehicle
+          )
+        );
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const removeImage = (index: number) => {
+    setVehicles((prev) =>
+      prev.map((vehicle, i) =>
+        i === index
+          ? {
+              ...vehicle,
+              image: null,
+              imagePreview: null,
+            }
+          : vehicle
+      )
+    );
+  };
+
+  const addVehicle = () => {
+    setVehicles((prev) => [
+      ...prev,
+      {
+        make: '',
+        model: '',
+        year: null,
+        licensePlate: null,
+        vin: null,
+        color: null,
+        mileage: null,
+        image: null,
+        imagePreview: null,
+      },
+    ]);
+  };
+
+  const removeVehicle = (index: number) => {
+    if (vehicles.length > 1) {
+      setVehicles((prev) => prev.filter((_, i) => i !== index));
+    }
+  };
+
+  const resetForm = () => {
+    setCustomerData({
+      customerType: 'individual',
+      name: '',
+      email: '',
+      phone: '',
+      address: '',
+      emergencyContact: '',
+      notes: '',
+      companyName: '',
+      registrationDate: new Date().toISOString().split('T')[0],
+      totalServices: 0,
+    });
+    setVehicles([
+      {
+        make: '',
+        model: '',
+        year: null,
+        licensePlate: null,
+        vin: null,
+        color: null,
+        mileage: null,
+        image: null,
+        imagePreview: null,
+      },
+    ]);
+    setCustomerImage(null);
+    setCustomerImagePreview(null);
+    setIsSubmitting(false);
+    setError('');
+    setIsSuccess(false);
+    setCreatedCustomerId('');
+    setCarModelsByMake({});
+    setCarMakes([]);
+  };
+
+  const handleClose = () => {
+    resetForm();
+    onClose();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setError('');
+    setIsSuccess(false);
+
+    try {
+      if (!customerData.name.trim()) throw new Error('Name is required');
+      if (!customerData.email.trim()) throw new Error('Email is required');
+      if (!customerData.phone.trim()) throw new Error('Phone number is required');
+      if (customerData.customerType === 'company' && !customerData.companyName.trim())
+        throw new Error('Company name is required');
+      if (vehicles.length === 0) throw new Error('At least one vehicle is required');
+      if (vehicles.some((v) => !v.make || !v.model)) throw new Error('Make and Model are required');
+
+      const formData = new FormData();
+
+      formData.append('customerType', customerData.customerType);
+      formData.append('name', customerData.name);
+      formData.append('email', customerData.email);
+      formData.append('phone', customerData.phone);
+      if (customerData.address) formData.append('address', customerData.address);
+      if (customerData.emergencyContact) formData.append('emergencyContact', customerData.emergencyContact);
+      if (customerData.notes) formData.append('notes', customerData.notes);
+      if (customerData.companyName) formData.append('companyName', customerData.companyName);
+      formData.append('registrationDate', customerData.registrationDate);
+      formData.append('totalServices', customerData.totalServices.toString());
+
+      if (customerImage) {
+        formData.append('images', customerImage);
+      }
+
+      vehicles.forEach((vehicle) => {
+        if (vehicle.image) {
+          formData.append('images', vehicle.image);
+        }
+      });
+
+      const vehiclesData = vehicles.map((vehicle) => ({
+        make: vehicle.make,
+        model: vehicle.model,
+        year: vehicle.year,
+        licensePlate: vehicle.licensePlate,
+        vin: vehicle.vin,
+        color: vehicle.color,
+        mileage: vehicle.mileage,
+      }));
+      formData.append('vehicles', JSON.stringify(vehiclesData));
+
+      const response = await fetch('https://ipamanager.bymsystem.com/api/customers', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Registration failed');
+      }
+
+      setIsSuccess(true);
+      setCreatedCustomerId(data.customer_id);
+
+      setTimeout(() => {
+        resetForm();
+        onClose();
+      }, 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Registration failed');
+      console.error('Submit error:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto">
+      <div className="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+        {/* Backdrop */}
+        <div className="fixed inset-0 transition-opacity bg-gray-900 bg-opacity-50 dark:bg-opacity-80" onClick={onClose}></div>
+
+        {/* Modal */}
+        <div className="inline-block w-full max-w-4xl p-6 my-8 overflow-hidden text-left align-middle transition-all transform bg-white dark:bg-gray-900 shadow-xl rounded-2xl max-h-[90vh] overflow-y-auto">
+          {/* Header with Dark Mode Toggle */}
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-lg flex items-center justify-center">
+                <User className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold text-gray-900 dark:text-white">Register New Customer</h3>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Add customer and vehicle details</p>
+              </div>
+            </div>
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={toggleDarkMode}
+                className="p-2 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                aria-label="Toggle dark mode"
+              >
+                {isDarkMode ? (
+                  <Sun className="w-5 h-5" />
+                ) : (
+                  <Moon className="w-5 h-5" />
+                )}
+              </button>
+              <button
+                onClick={onClose}
+                className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors disabled:opacity-50"
+                disabled={isSubmitting}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 rounded-lg">
+              {error}
+            </div>
+          )}
+
+          {isSuccess ? (
+            <div className="text-center py-12">
+              <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 dark:bg-green-900/30 mb-4">
+                <CheckCircle className="h-6 w-6 text-green-600 dark:text-green-400" />
+              </div>
+              <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">Customer Registered Successfully!</h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
+                Customer ID: <span className="font-mono font-semibold">{createdCustomerId}</span>
+              </p>
+              <button
+                onClick={handleClose}
+                className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-8">
+              {/* Customer Info */}
+              <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-6 transition-colors">
+                <h4 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
+                  <User className="w-5 h-5 mr-2 text-gray-600 dark:text-gray-400" />
+                  Customer Information
+                </h4>
+
+                {/* Customer Photo */}
+                <div className="md:col-span-2 mb-6">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Customer Photo</label>
+                  <div className="flex items-center space-x-4">
+                    {customerImagePreview ? (
+                      <div className="relative">
+                        <img
+                          src={customerImagePreview}
+                          alt="Customer preview"
+                          className="h-24 w-24 object-cover rounded-lg border border-gray-300 dark:border-gray-600"
+                        />
+                        <button
+                          type="button"
+                          onClick={removeCustomerImage}
+                          className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors"
+                          disabled={isSubmitting}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="h-24 w-24 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg flex items-center justify-center bg-white dark:bg-gray-800">
+                        <ImageIcon className="w-8 h-8 text-gray-400 dark:text-gray-500" />
+                      </div>
+                    )}
+                    <div>
+                      <label className="cursor-pointer">
+                        <span className="px-4 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg text-sm flex items-center transition-colors">
+                          <Plus className="w-4 h-4 mr-1" />
+                          {customerImagePreview ? 'Change Photo' : 'Upload Photo'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleCustomerImageUpload}
+                          className="hidden"
+                          disabled={isSubmitting}
+                        />
+                      </label>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">JPG, PNG (Max 5MB)</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Form Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="md:col-span-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Customer Type *</label>
+                    <div className="flex space-x-4">
+                      <label className="inline-flex items-center">
+                        <input
+                          type="radio"
+                          checked={customerData.customerType === 'individual'}
+                          onChange={() => handleCustomerChange('customerType', 'individual')}
+                          className="form-radio h-4 w-4 text-blue-600"
+                          disabled={isSubmitting}
+                        />
+                        <span className="ml-2 text-gray-700 dark:text-gray-300">Individual</span>
+                      </label>
+                      <label className="inline-flex items-center">
+                        <input
+                          type="radio"
+                          checked={customerData.customerType === 'company'}
+                          onChange={() => handleCustomerChange('customerType', 'company')}
+                          className="form-radio h-4 w-4 text-blue-600"
+                          disabled={isSubmitting}
+                        />
+                        <span className="ml-2 text-gray-700 dark:text-gray-300">Company</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {customerData.customerType === 'company' && (
+                    <div className="md:col-span-2">
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center">
+                        <Briefcase className="w-4 h-4 mr-1" />
+                        Company Name *
+                      </label>
+                      <input
+                        type="text"
+                        value={customerData.companyName}
+                        onChange={(e) => handleCustomerChange('companyName', e.target.value)}
+                        className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                        placeholder="Enter company name"
+                        required
+                        disabled={isSubmitting}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                      {customerData.customerType === 'company' ? 'Contact Person Name *' : 'Full Name *'}
+                    </label>
+                    <input
+                      type="text"
+                      value={customerData.name}
+                      onChange={(e) => handleCustomerChange('name', e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                      placeholder="Enter name"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center">
+                      <Mail className="w-4 h-4 mr-1" />
+                      Email Address *
+                    </label>
+                    <input
+                      type="email"
+                      value={customerData.email}
+                      onChange={(e) => handleCustomerChange('email', e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                      placeholder="Enter email"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center">
+                      <Phone className="w-4 h-4 mr-1" />
+                      Phone Number *
+                    </label>
+                    <input
+                      type="tel"
+                      value={customerData.phone}
+                      onChange={(e) => handleCustomerChange('phone', e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                      placeholder="Enter phone number"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Emergency Contact</label>
+                    <input
+                      type="tel"
+                      value={customerData.emergencyContact}
+                      onChange={(e) => handleCustomerChange('emergencyContact', e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                      placeholder="Emergency contact"
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Notes</label>
+                    <input
+                      type="text"
+                      value={customerData.notes}
+                      onChange={(e) => handleCustomerChange('notes', e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                      placeholder="Additional notes"
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center">
+                      <MapPin className="w-4 h-4 mr-1" />
+                      Address
+                    </label>
+                    <input
+                      type="text"
+                      value={customerData.address}
+                      onChange={(e) => handleCustomerChange('address', e.target.value)}
+                      className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                      placeholder="Enter full address"
+                      disabled={isSubmitting}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Vehicle Info */}
+              <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-6 transition-colors">
+                <div className="flex items-center justify-between mb-4">
+                  <h4 className="text-lg font-semibold text-gray-900 dark:text-white flex items-center">
+                    <Car className="w-5 h-5 mr-2" />
+                    Vehicle Information
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={addVehicle}
+                    className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-lg text-sm flex items-center transition-colors disabled:opacity-50"
+                    disabled={isSubmitting || loadingModels}
+                  >
+                    <Plus className="w-4 h-4 mr-1" />
+                    Add Vehicle
+                  </button>
+                </div>
+
+                {loadingModels ? (
+                  <p className="text-center text-gray-600 dark:text-gray-400">Loading car models...</p>
+                ) : (
+                  vehicles.map((vehicle, index) => (
+                    <div key={index} className="bg-white dark:bg-gray-800 rounded-lg p-4 mb-4 border border-blue-200 dark:border-blue-800">
+                      <div className="flex items-center justify-between mb-3">
+                        <h5 className="font-medium text-gray-900 dark:text-white">Vehicle {index + 1}</h5>
+                        {vehicles.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeVehicle(index)}
+                            className="text-red-600 hover:text-red-800 text-sm disabled:opacity-50"
+                            disabled={isSubmitting}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Make *</label>
+                          <select
+                            value={vehicle.make}
+                            onChange={(e) => handleVehicleChange(index, 'make', e.target.value)}
+                            className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                            required
+                            disabled={isSubmitting || carMakes.length === 0}
+                          >
+                            <option value="">Select Make</option>
+                            {carMakes.map((make) => (
+                              <option key={make} value={make} className="text-black">
+                                {make}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Model *</label>
+                          <select
+                            value={vehicle.model}
+                            onChange={(e) => handleVehicleChange(index, 'model', e.target.value)}
+                            className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                            required
+                            disabled={isSubmitting || !getModelsForMake(vehicle.make).length}
+                          >
+                            <option value="">{vehicle.make ? 'Select Model' : 'Select Make First'}</option>
+                            {getModelsForMake(vehicle.make).map((modelObj) => (
+                              <option key={modelObj.model} value={modelObj.model} className="text-black">
+                                {modelObj.model} ({modelObj.serviceInterval} km)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Year</label>
+                          <input
+                            type="number"
+                            value={vehicle.year || ''}
+                            onChange={(e) => handleVehicleChange(index, 'year', e.target.value)}
+                            className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                            placeholder="2020"
+                            min="1900"
+                            disabled={isSubmitting}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">License Plate</label>
+                          <input
+                            type="text"
+                            value={vehicle.licensePlate || ''}
+                            onChange={(e) => handleVehicleChange(index, 'licensePlate', e.target.value)}
+                            className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                            placeholder="ABC-123"
+                            disabled={isSubmitting}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Color</label>
+                          <input
+                            type="text"
+                            value={vehicle.color || ''}
+                            onChange={(e) => handleVehicleChange(index, 'color', e.target.value)}
+                            className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                            placeholder="Silver"
+                            disabled={isSubmitting}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Current Mileage</label>
+                          <input
+                            type="number"
+                            value={vehicle.mileage || ''}
+                            onChange={(e) => handleVehicleChange(index, 'mileage', e.target.value)}
+                            className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                            placeholder="50000"
+                            min="0"
+                            disabled={isSubmitting}
+                          />
+                        </div>
+
+                        <div className="md:col-span-3">
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">VIN</label>
+                          <input
+                            type="text"
+                            value={vehicle.vin || ''}
+                            onChange={(e) => handleVehicleChange(index, 'vin', e.target.value)}
+                            className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-gray-900 dark:text-white"
+                            placeholder="1HGBH41JXMN109186"
+                            maxLength={17}
+                            disabled={isSubmitting}
+                          />
+                        </div>
+
+                        <div className="md:col-span-3">
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Vehicle Image</label>
+                          <div className="flex items-center space-x-4">
+                            {vehicle.imagePreview ? (
+                              <div className="relative">
+                                <img
+                                  src={vehicle.imagePreview}
+                                  alt="Vehicle preview"
+                                  className="h-24 w-24 object-cover rounded-lg border border-gray-300 dark:border-gray-600"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => removeImage(index)}
+                                  className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors"
+                                  disabled={isSubmitting}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="h-24 w-24 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg flex items-center justify-center bg-white dark:bg-gray-800">
+                                <ImageIcon className="w-8 h-8 text-gray-400 dark:text-gray-500" />
+                              </div>
+                            )}
+                            <div>
+                              <label className="cursor-pointer">
+                                <span className="px-4 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg text-sm flex items-center transition-colors">
+                                  <Plus className="w-4 h-4 mr-1" />
+                                  {vehicle.imagePreview ? 'Change Image' : 'Upload Image'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) => handleImageUpload(index, e)}
+                                  className="hidden"
+                                  disabled={isSubmitting}
+                                />
+                              </label>
+                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Max 5MB</p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Submit */}
+              <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200 dark:border-gray-700">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors"
+                  disabled={isSubmitting}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-70 flex items-center"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                      Registering...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4 mr-2" />
+                      Register Customer
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+
+      {/* Animations */}
+      <style>{`
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .animate-fade-in {
+    animation: fadeIn 0.3s ease-out forwards;
+  }
+`}</style>
+
+    </div>
+  );
+};
+
+export default AddCustomerModal;
