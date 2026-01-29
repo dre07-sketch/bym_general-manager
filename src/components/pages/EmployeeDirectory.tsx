@@ -185,7 +185,7 @@ const EmployeeDirectory = () => {
 
   // Hiring Trend (Line Chart) - Group by month
   const hiringTrend = React.useMemo(() => {
-    const trend = [];
+    const trend = []; 
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     const mockJoinDates = employees.map(() => {
